@@ -1,0 +1,698 @@
+{% extends "base.html" %}
+{% load humanize bs_tags %}
+
+{% block title %}Dashboard — Financy{% endblock %}
+
+{% block content %}
+<main class="brutal-container dash-stack">
+  {% if messages %}
+  {% for message in messages %}
+  <div class="brutal-alert {% if message.tags|eq:'error' %}brutal-alert-error{% else %}brutal-alert-success{% endif %}"
+    role="status">
+    <span>{{ message }}</span>
+    <button type="button" class="alert-close-btn" aria-label="Dismiss message"
+      onclick="this.parentElement.remove();">&times;</button>
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  <!-- Band 1: Header & BS Month Switcher Bar -->
+  <section class="brutal-card month-bar">
+    <div class="month-nav-group">
+      <a href="?bs_month={{ prev_bs_month }}" class="brutal-btn">&lt; PREV</a>
+      <div class="month-title-wrap">
+        <h1 class="month-title">{{ bs_month_name|upper }} {{ bs_year }}</h1>
+        <div class="month-subtitle money-figure">{{ ad_range_label }}</div>
+      </div>
+      <a href="?bs_month={{ next_bs_month }}" class="brutal-btn">NEXT &gt;</a>
+    </div>
+    <div class="month-report-actions">
+      <a href="{% url 'download_pdf_report' %}?bs_month={{ bs_month_str }}" class="brutal-btn btn-yellow">PDF REPORT</a>
+      <form method="post" action="{% url 'send_email_report' %}" style="margin: 0;">
+        {% csrf_token %}
+        <input type="hidden" name="bs_month" value="{{ bs_month_str }}">
+        <button type="submit" class="brutal-btn btn-dark">EMAIL REPORT</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Band 2: Top KPI Grid -->
+  <section class="kpi-grid">
+    <article class="brutal-card card-yellow kpi-card">
+      <div class="kpi-label">MONTHLY SALARY</div>
+      <div class="kpi-value money-figure">Rs. {{ salary_amount|floatformat:2|intcomma }}</div>
+      <div class="kpi-sub">{% if salary_note %}{{ salary_note }}{% else %}Income target for {{ bs_month_name }} {{ bs_year }}{% endif %}</div>
+    </article>
+
+    <article class="brutal-card card-red kpi-card">
+      <div class="kpi-label">TOTAL SPENT</div>
+      <div class="kpi-value money-figure">Rs. {{ total_spent|floatformat:2|intcomma }}</div>
+      <div class="kpi-sub"><span class="money-figure">{{ spent_percentage }}%</span> of salary used</div>
+    </article>
+
+    <article class="brutal-card {% if true_free_cash < 0 %}card-red{% else %}card-green{% endif %} kpi-card">
+      <div class="kpi-label">REMAINING CASH</div>
+      <div class="kpi-value money-figure">Rs. {{ true_free_cash|floatformat:2|intcomma }}</div>
+      <div class="kpi-sub">After expenses &amp; Rs. {{ emi_unpaid_total|floatformat:2|intcomma }} pending EMIs</div>
+    </article>
+
+    <article class="brutal-card kpi-card">
+      <div class="kpi-header">
+        <span class="brutal-badge badge-cyan">DAILY AVG &amp; PROJECTION</span>
+        {% if projected_over_salary %}
+        <span class="brutal-badge badge-red">OVER SALARY</span>
+        {% endif %}
+      </div>
+      <div class="kpi-value money-figure">Rs. {{ daily_average|floatformat:2|intcomma }}<span
+          style="font-size: 0.9rem;">/day</span></div>
+      <div class="kpi-sub">
+        Projected EOM: <strong class="money-figure nowrap">Rs. {{ projected_spend|floatformat:2|intcomma }}</strong>
+      </div>
+    </article>
+  </section>
+
+  <!-- Band 4: Quick Expense Entry & Daily Expense Ledger -->
+  <section class="ledger-grid">
+    <article class="brutal-card">
+      <h2 class="card-heading">LOG DAILY EXPENSE</h2>
+      <form method="post" action="{% url 'add_expense' %}">
+        {% csrf_token %}
+
+        <div class="form-group">
+          <label class="form-label" for="id_title">Title</label>
+          <input type="text" id="id_title" name="title" maxlength="120" placeholder="e.g. Coffee & Bagel" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="id_amount">Amount (Rs.)</label>
+          <input type="number" id="id_amount" name="amount" step="0.01" min="0.01" placeholder="0.00" required
+            class="money-figure">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="id_category">Category</label>
+          <select id="id_category" name="category">
+            {% for value, label in categories %}
+            <option value="{{ value }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">BS Date (Year / Month / Day)</label>
+          <div class="bs-date-selects">
+            <select name="bs_year" aria-label="BS Year">
+              {% for y in bs_years_list %}
+              <option value="{{ y }}" {% if y|eq:today_bs.year %}selected{% endif %}>{{ y }}</option>
+              {% endfor %}
+            </select>
+            <select name="bs_month" aria-label="BS Month">
+              {% for m_num, m_name in bs_months_list %}
+              <option value="{{ m_num }}" {% if m_num|eq:today_bs.month %}selected{% endif %}>{{ m_name }}</option>
+              {% endfor %}
+            </select>
+            <select name="bs_day" aria-label="BS Day">
+              {% for d in bs_days_list %}
+              <option value="{{ d }}" {% if d|eq:today_bs.day %}selected{% endif %}>{{ d }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="id_paid_by">Paid By (optional)</label>
+          <input type="text" id="id_paid_by" name="paid_by" maxlength="80" placeholder="Leave blank if you">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="id_exp_note">Note (optional)</label>
+          <input type="text" id="id_exp_note" name="note" maxlength="255" placeholder="e.g. Paid via eSewa">
+        </div>
+
+        <label class="checkbox-row" for="id_is_impulse">
+          <input type="checkbox" id="id_is_impulse" name="is_impulse" value="1">
+          <span>Impulse / Avoidable Spend?</span>
+        </label>
+
+        <button type="submit" class="brutal-btn btn-green btn-full">+ ADD EXPENSE</button>
+      </form>
+    </article>
+
+    <article class="brutal-card">
+      <h2 class="card-heading">DAILY TRANSACTION LEDGER</h2>
+      {% if expenses %}
+      <div class="table-scroll">
+        <table class="brutal-table">
+          <thead>
+            <tr>
+              <th>BS Date</th>
+              <th>Item</th>
+              <th>Category</th>
+              <th class="num-col">Amount</th>
+              <th>Del</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for expense in expenses %}
+            <tr>
+              <td class="money-figure">
+                {{ expense.date|to_bs }}
+                <span class="ad-date-sub">{{ expense.date|date:"M d, Y" }}</span>
+              </td>
+              <td>
+                <strong>{{ expense.title }}</strong>
+                {% if expense.is_impulse %}
+                <span class="impulse-sticker">IMPULSE</span>
+                {% endif %}
+                {% if expense.is_paid_by_other or expense.note %}
+                <div class="ledger-subline">
+                  {% if expense.is_paid_by_other %}
+                  <span class="payer-pill">PAID BY: {{ expense.paid_by|upper }}</span>
+                  {% if expense.is_settled %}
+                  <span class="status-pill-settled">SETTLED</span>
+                  {% else %}
+                  <span class="status-pill-owed">OWED</span>
+                  {% endif %}
+                  {% endif %}
+                  {% if expense.note %}
+                  <span class="emi-note-text">{{ expense.note }}</span>
+                  {% endif %}
+                </div>
+                {% endif %}
+              </td>
+              <td><span class="cat-pill">{{ expense.get_category_display }}</span></td>
+              <td class="num-col money-figure">Rs. {{ expense.amount|floatformat:2|intcomma }}</td>
+              <td>
+                <form method="post" action="{% url 'delete_expense' expense.pk %}" style="margin: 0;">
+                  {% csrf_token %}
+                  <button type="submit" class="brutal-btn btn-red btn-xs" title="Delete expense">X</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">No Financy transactions recorded for {{ bs_month_name }} {{ bs_year }}.</div>
+      {% endif %}
+    </article>
+  </section>
+  <!-- Money You Owe // IOU Tracker -->
+  <section class="brutal-card">
+    <div class="emi-header">
+      <h2 class="bs-cal-title">MONEY YOU OWE // PERSON LEDGER</h2>
+      <span class="brutal-badge badge-red">TOTAL OWED: <span class="money-figure">Rs. {{ total_iou_owed|floatformat:2|intcomma }}</span></span>
+    </div>
+
+    {% if iou_summary %}
+    <div class="iou-list">
+      {% for entry in iou_summary %}
+      <article class="iou-person-card">
+        <div class="iou-person-header">
+          <div>
+            <span class="iou-person-name">{{ entry.person }}</span>
+            <span class="iou-person-count">({{ entry.count }} item{{ entry.count|pluralize }})</span>
+          </div>
+          <div class="iou-person-actions">
+            <span class="iou-person-total money-figure">Rs. {{ entry.total_owed|floatformat:2|intcomma }}</span>
+            <form method="post" action="{% url 'settle_iou' %}" style="margin: 0;">
+              {% csrf_token %}
+              <input type="hidden" name="bs_month" value="{{ bs_month_str }}">
+              <input type="hidden" name="person_name" value="{{ entry.person }}">
+              <button type="submit" class="brutal-btn btn-green btn-xs">SETTLE ALL ✓</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="iou-items-list">
+          {% for item in entry.items %}
+          <div class="iou-item-row">
+            <div class="iou-item-meta">
+              <strong>{{ item.title }}</strong>
+              <span class="iou-item-date money-figure">{{ item.bs_date_label }}</span>
+              {% if item.note %}
+              <span class="iou-item-note">"{{ item.note }}"</span>
+              {% endif %}
+            </div>
+            <div class="iou-item-actions">
+              <span class="money-figure"><strong>Rs. {{ item.amount|floatformat:2|intcomma }}</strong></span>
+              {% if item.id %}
+              <form method="post" action="{% url 'settle_iou' %}" style="margin: 0;">
+                {% csrf_token %}
+                <input type="hidden" name="bs_month" value="{{ bs_month_str }}">
+                <input type="hidden" name="expense_id" value="{{ item.id }}">
+                <button type="submit" class="brutal-btn btn-yellow btn-xs">SETTLE</button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">ZERO DEBTS — YOU DON'T OWE ANYONE RIGHT NOW.</div>
+    {% endif %}
+  </section>
+
+  <!-- Nepali BS Calendar Section -->
+  <section class="brutal-card">
+    <div class="bs-cal-header">
+      <h2 class="bs-cal-title">NEPALI BS CALENDAR // {{ bs_month_name|upper }} {{ bs_year }}</h2>
+      <div class="bs-cal-legend">
+        <span class="legend-chip chip-salary">★ SALARY RECEIVED</span>
+        <span class="legend-chip"><span class="legend-dot dot-bill"></span> BILL / DUE</span>
+        <span class="legend-chip"><span class="legend-dot dot-income"></span> BONUS / INCOME</span>
+        <span class="legend-chip"><span class="legend-dot dot-note"></span> NOTE</span>
+      </div>
+      <button type="button" class="brutal-btn btn-yellow btn-xs" onclick="openMarkerModal({{ today_bs.day }})">+ MARK
+        DATE</button>
+    </div>
+
+    <div class="bs-cal-scroll">
+      <div class="bs-cal-grid">
+        <div class="bs-cal-weekday">SUN</div>
+        <div class="bs-cal-weekday">MON</div>
+        <div class="bs-cal-weekday">TUE</div>
+        <div class="bs-cal-weekday">WED</div>
+        <div class="bs-cal-weekday">THU</div>
+        <div class="bs-cal-weekday">FRI</div>
+        <div class="bs-cal-weekday is-sat">SAT</div>
+
+        {% for week in calendar_weeks %}
+        {% for day in week %}
+        {% if not day %}
+        <div class="bs-cal-cell is-empty"></div>
+        {% else %}
+        <div class="bs-cal-cell {% if day.is_saturday %}is-sat{% endif %} {% if day.is_today %}is-today{% endif %}"
+          onclick="openMarkerModal({{ day.bs_day }})">
+          <div class="bs-day-top">
+            <div class="bs-day-left">
+              <span class="bs-day-num money-figure">{{ day.bs_day }}</span>
+              {% if day.is_today %}
+              <span class="today-pill">TODAY</span>
+              {% endif %}
+            </div>
+            <span class="ad-sub money-figure">{{ day.ad_label }}</span>
+          </div>
+
+          <div class="bs-markers-stack">
+            {% if day.is_salary_received %}
+            <div class="salary-sticker">
+              <span>★ SALARY RECEIVED</span>
+              <form method="post" action="{% url 'clear_salary_received' %}" onclick="event.stopPropagation();"
+                style="margin: 0; display: inline;">
+                {% csrf_token %}
+                <input type="hidden" name="bs_year" value="{{ bs_year }}">
+                <input type="hidden" name="bs_month" value="{{ bs_month }}">
+                <button type="submit" class="marker-del-btn" title="Remove salary received marker">&times;</button>
+              </form>
+            </div>
+            {% endif %}
+            {% for marker in day.markers %}
+            <div class="marker-pill marker-{{ marker.marker_type }}">
+              <span>{{ marker.title }}{% if marker.amount %} (Rs. {{ marker.amount|floatformat:0|intcomma }}){% endif %}</span>
+              <form method="post" action="{% url 'delete_marker' marker.pk %}" onclick="event.stopPropagation();"
+                style="margin: 0; display: inline;">
+                {% csrf_token %}
+                <input type="hidden" name="bs_month" value="{{ bs_month_str }}">
+                <button type="submit" class="marker-del-btn" title="Delete marker">&times;</button>
+              </form>
+            </div>
+            {% endfor %}
+            {% for emi in day.emis %}
+            {% if emi.is_paid %}
+            <div class="emi-cal-pill is-paid">✓ EMI: {{ emi.title }}</div>
+            {% else %}
+            <div class="emi-cal-pill is-due">⚡ DUE: {{ emi.title }}</div>
+            {% endif %}
+            {% endfor %}
+          </div>
+
+          {% if day.expense_total > 0 %}
+          <div class="bs-day-bottom">
+            <span class="expense-day-pill money-figure">-Rs. {{ day.expense_total|floatformat:0|intcomma }}</span>
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
+        {% endfor %}
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <!-- Band 3: Spending Control & Visual Analytics Grid -->
+  <section class="analytics-grid">
+    <article class="brutal-card">
+      <h2 class="card-heading">WHERE TO CUT BACK (CATEGORY BREAKDOWN)</h2>
+      <div class="impulse-callout">
+        <span>IMPULSE / AVOIDABLE SPEND</span>
+        <span class="money-figure">Rs. {{ impulse_total|floatformat:2|intcomma }}</span>
+      </div>
+
+      {% if category_breakdown %}
+      <div class="cat-list">
+        {% for cat in category_breakdown %}
+        <div>
+          <div class="cat-meta">
+            <span class="cat-name-wrap">
+              <span>{{ cat.label }}</span>
+              {% if cat.is_top_leak %}
+              <span class="brutal-badge badge-red">TOP SPENDING LEAK</span>
+              {% endif %}
+            </span>
+            <span class="money-figure">Rs. {{ cat.total|floatformat:2|intcomma }} ({{ cat.percentage }}%)</span>
+          </div>
+          <div class="cat-progress-track">
+            <div class="cat-progress-fill {% if cat.is_top_leak %}is-leak{% endif %}"
+              style="width: {{ cat.percentage }}%;"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty-state">No expenses logged in Financy for {{ bs_month_name }} {{ bs_year }} yet.</div>
+      {% endif %}
+    </article>
+
+    <article class="brutal-card">
+      <h2 class="card-heading">DAILY SPENDING PULSE ({{ bs_month_name|upper }})</h2>
+      <div class="pulse-chart" aria-label="Daily spending bar chart">
+        {% for bar in daily_bars %}
+        <div class="pulse-col"
+          title="{{ bs_month_name }} {{ bar.day_num }}: Rs. {{ bar.amount|floatformat:2|intcomma }}">
+          <span class="pulse-tooltip">{{ bs_month_name }} {{ bar.day_num }}: Rs. {{ bar.amount|floatformat:2|intcomma }}</span>
+          <div class="pulse-bar" style="height: {{ bar.height_pct }}%;"></div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="pulse-axis">
+        <span>DAY 1</span>
+        <span>DAY 15</span>
+        <span>DAY {{ days_in_month }}</span>
+      </div>
+    </article>
+  </section>
+
+  <!-- EMI & Fixed Commitments Section -->
+  <section class="brutal-card">
+    <div class="emi-header">
+      <h2 class="bs-cal-title">EMI &amp; FIXED COMMITMENTS // {{ bs_month_name|upper }} {{ bs_year }}</h2>
+      <div class="emi-summary-pills">
+        <span class="legend-chip">TOTAL EMI: <strong class="money-figure">Rs. {{ emi_total_commitment|floatformat:2|intcomma }}</strong></span>
+        <span class="legend-chip" style="background: var(--accent-green);">PAID: <strong class="money-figure">Rs. {{ emi_paid_total|floatformat:2|intcomma }}</strong></span>
+        <span class="legend-chip" style="background: var(--accent-yellow);">PENDING: <strong class="money-figure">Rs. {{ emi_unpaid_total|floatformat:2|intcomma }}</strong></span>
+      </div>
+    </div>
+
+    <div class="emi-grid">
+      <article class="brutal-card" style="box-shadow: var(--shadow-sm);">
+        <h3 class="card-heading">ADD EMI / RECURRING BILL</h3>
+        <form method="post" action="{% url 'add_emi' %}">
+          {% csrf_token %}
+          <input type="hidden" name="active_bs_month" value="{{ bs_month_str }}">
+
+          <div class="form-group">
+            <label class="form-label" for="id_emi_title">Title</label>
+            <input type="text" id="id_emi_title" name="title" maxlength="120" placeholder="e.g. Laptop EMI, Room Rent"
+              required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="id_emi_type">Type</label>
+            <select id="id_emi_type" name="commitment_type">
+              {% for value, label in commitment_types %}
+              <option value="{{ value }}">{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="emi-form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="id_emi_amount">Monthly Amount</label>
+              <input type="number" id="id_emi_amount" name="monthly_amount" step="0.01" min="0.01" placeholder="0.00"
+                required class="money-figure">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="id_emi_due_day">Due BS Day</label>
+              <select id="id_emi_due_day" name="due_bs_day">
+                {% for d in bs_days_list %}
+                <option value="{{ d }}">Day {{ d }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div class="emi-form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="id_emi_start_year">Start BS Year</label>
+              <select id="id_emi_start_year" name="start_bs_year">
+                {% for y in bs_years_list %}
+                <option value="{{ y }}" {% if y|eq:today_bs.year %}selected{% endif %}>{{ y }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="id_emi_start_month">Start BS Month</label>
+              <select id="id_emi_start_month" name="start_bs_month">
+                {% for m_num, m_name in bs_months_list %}
+                <option value="{{ m_num }}" {% if m_num|eq:today_bs.month %}selected{% endif %}>{{ m_name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="id_emi_tenure">Tenure in Months (Optional)</label>
+            <input type="number" id="id_emi_tenure" name="total_months" min="1" placeholder="e.g. 12"
+              class="money-figure">
+            <div class="form-hint">Leave blank for ongoing bills</div>
+          </div>
+
+          <button type="submit" class="brutal-btn btn-yellow btn-full">+ ADD COMMITMENT</button>
+        </form>
+      </article>
+
+      <article class="brutal-card" style="box-shadow: var(--shadow-sm);">
+        <h3 class="card-heading">ACTIVE MONTHLY EMIS &amp; DUES</h3>
+        {% if active_emis %}
+        <div class="emi-list">
+          {% for item in active_emis %}
+          <div class="emi-card-box {% if item.is_paid %}is-paid{% endif %}">
+            <div class="emi-row-main">
+              <div class="emi-info">
+                <div class="emi-title-line">
+                  <span class="emi-title">{{ item.title }}</span>
+                  <span class="emi-type-pill">{% if item.commitment_type|eq:'EMI' %}EMI{% elif item.commitment_type|eq:'FIXED_BILL' %}BILL{% else %}SUB{% endif %}</span>
+                  <span class="emi-due-tag">DUE: {{ item.effective_due_day }} {{ bs_month_name }}</span>
+                </div>
+                {% if item.installment.total %}
+                <div class="emi-tenure-wrap">
+                  <span class="emi-tenure-text">INSTALLMENT {{ item.installment.current }}/{{ item.installment.total }}
+                    • {{ item.installment.remaining }} LEFT</span>
+                  <div class="emi-progress-track">
+                    <div class="emi-progress-fill"
+                      style="width: calc({{ item.installment.current }} / {{ item.installment.total }} * 100%);"></div>
+                  </div>
+                </div>
+                {% endif %}
+              </div>
+
+              <div class="emi-actions">
+                <span class="emi-amount money-figure">Rs. {{ item.monthly_amount|floatformat:2|intcomma }}</span>
+                <form id="emi-pay-form-{{ item.pk }}" method="post" action="{% url 'toggle_emi_payment' item.pk %}"
+                  style="margin: 0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="bs_year" value="{{ bs_year }}">
+                  <input type="hidden" name="bs_month" value="{{ bs_month }}">
+                  {% if item.is_paid %}
+                  <button type="submit" class="brutal-btn btn-green btn-xs">PAID ✓</button>
+                  {% else %}
+                  <button type="submit" class="brutal-btn btn-yellow btn-xs">MARK PAID</button>
+                  {% endif %}
+                </form>
+                <form method="post" action="{% url 'delete_emi' item.pk %}" style="margin: 0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="bs_month" value="{{ bs_month_str }}">
+                  <button type="submit" class="brutal-btn btn-red btn-xs" title="Delete commitment">&times;</button>
+                </form>
+              </div>
+            </div>
+
+            <div class="emi-sub-strip">
+              {% if item.is_paid %}
+              <div class="emi-note-row">
+                <div class="emi-note-meta">
+                  {% if item.payment.is_paid_by_other %}
+                  <span class="payer-pill">PAID BY: {{ item.payment.paid_by|upper }}</span>
+                  {% if item.payment.is_settled %}
+                  <span class="status-pill-settled">SETTLED ✓</span>
+                  {% else %}
+                  <span class="status-pill-owed">OWED</span>
+                  {% endif %}
+                  {% endif %}
+                  {% if item.payment.note %}
+                  <span class="emi-note-text">{{ item.payment.note }}</span>
+                  {% else %}
+                  <span class="emi-note-empty">No note added</span>
+                  {% endif %}
+                </div>
+                <button type="button" class="brutal-btn btn-xs"
+                  onclick="toggleInlineForm('emi-edit-note-{{ item.pk }}')">EDIT NOTE / PAYER</button>
+              </div>
+              <form id="emi-edit-note-{{ item.pk }}" class="emi-inline-form" method="post"
+                action="{% url 'update_emi_note' item.payment.pk %}">
+                {% csrf_token %}
+                <input type="text" name="paid_by" maxlength="80" value="{{ item.payment.paid_by }}"
+                  placeholder="Paid By (leave blank if you)">
+                <input type="text" name="note" maxlength="255" value="{{ item.payment.note }}"
+                  placeholder="Note (e.g. Paid via eSewa)">
+                <button type="submit" class="brutal-btn btn-dark btn-xs">SAVE</button>
+              </form>
+              {% else %}
+              <div class="emi-note-row">
+                <button type="button" class="brutal-btn btn-xs"
+                  onclick="toggleInlineForm('emi-unpaid-note-{{ item.pk }}')">+ PAID BY SOMEONE ELSE / ADD NOTE</button>
+              </div>
+              <div id="emi-unpaid-note-{{ item.pk }}" class="emi-inline-form">
+                <input type="text" name="paid_by" form="emi-pay-form-{{ item.pk }}" maxlength="80"
+                  placeholder="Paid By (leave blank if you)">
+                <input type="text" name="note" form="emi-pay-form-{{ item.pk }}" maxlength="255"
+                  placeholder="Note (e.g. Paid via eSewa)">
+              </div>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">No active EMIs or fixed commitments due in {{ bs_month_name }} {{ bs_year }}.</div>
+        {% endif %}
+      </article>
+    </div>
+  </section>
+
+  <!-- Monthly Salary Setup (Once-a-Month) -->
+  <section>
+    <div class="salary-inline-card">
+      <div class="salary-inline-title">SET / UPDATE SALARY ({{ bs_month_name|upper }} {{ bs_year }})</div>
+      <form method="post" action="{% url 'set_salary' %}" class="salary-inline-form">
+        {% csrf_token %}
+        <input type="hidden" name="bs_year" value="{{ bs_year }}">
+        <input type="hidden" name="bs_month" value="{{ bs_month }}">
+        <input type="number" name="amount" step="0.01" min="0" value="{{ salary_amount }}" placeholder="Salary amount"
+          required class="money-figure">
+        <select name="received_bs_day" title="Salary Received BS Day (Optional)">
+          <option value="">Payday (BS Day)</option>
+          {% for d in bs_days_list %}
+          <option value="{{ d }}" {% if received_bs_day|eq:d %}selected{% endif %}>{{ bs_month_name }} {{ d }}</option>
+          {% endfor %}
+        </select>
+        <input type="text" name="note" value="{{ salary_note }}" maxlength="150" placeholder="Optional note">
+        <div class="salary-inline-actions">
+          <button type="submit" class="brutal-btn btn-dark">SAVE SALARY</button>
+          <button type="submit" form="clear-salary-form" class="brutal-btn btn-red"
+            title="Reset salary for this month">CLEAR</button>
+        </div>
+      </form>
+      <form id="clear-salary-form" method="post" action="{% url 'clear_salary' %}" style="display: none;">
+        {% csrf_token %}
+        <input type="hidden" name="bs_year" value="{{ bs_year }}">
+        <input type="hidden" name="bs_month" value="{{ bs_month }}">
+      </form>
+    </div>
+  </section>
+
+</main>
+
+<!-- Mark Calendar Date Modal -->
+<div id="markerModalBackdrop" class="brutal-modal-backdrop" onclick="if (event.target === this) closeMarkerModal();">
+  <div class="brutal-card brutal-modal" role="dialog" aria-modal="true" aria-labelledby="markerModalTitle">
+    <div class="brutal-modal-header">
+      <span id="markerModalTitle">MARK CALENDAR DATE ({{ bs_month_name|upper }} {{ bs_year }})</span>
+      <button type="button" class="brutal-btn btn-red btn-xs" onclick="closeMarkerModal()">X</button>
+    </div>
+    <div class="brutal-modal-body">
+      <form method="post" action="{% url 'add_marker' %}">
+        {% csrf_token %}
+        <input type="hidden" name="bs_year" value="{{ bs_year }}">
+        <input type="hidden" name="bs_month" value="{{ bs_month }}">
+
+        <div class="form-group">
+          <label class="form-label" for="id_marker_bs_day">BS Day ({{ bs_month_name }})</label>
+          <select id="id_marker_bs_day" name="bs_day">
+            {% for d in bs_days_list %}
+            <option value="{{ d }}">{{ bs_month_name }} {{ d }}, {{ bs_year }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="id_marker_type">Marker Type</label>
+          <select id="id_marker_type" name="marker_type">
+            {% for value, label in marker_types %}
+            <option value="{{ value }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="id_marker_title">Title</label>
+          <input type="text" id="id_marker_title" name="title" maxlength="100"
+            placeholder="e.g. Monthly Salary, Room Rent, Internet Bill" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="id_marker_amount">Amount (Optional)</label>
+          <input type="number" id="id_marker_amount" name="amount" step="0.01" min="0" placeholder="0.00"
+            class="money-figure">
+        </div>
+
+        <label class="checkbox-row" for="id_marker_log_expense">
+          <input type="checkbox" id="id_marker_log_expense" name="log_as_expense" value="1">
+          <span>Also log as Expense (for Bill / Note with amount)</span>
+        </label>
+
+        <button type="submit" class="brutal-btn btn-yellow btn-full">SAVE MARKER</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+  function openMarkerModal(bsDay) {
+    const backdrop = document.getElementById('markerModalBackdrop');
+    const daySelect = document.getElementById('id_marker_bs_day');
+    if (daySelect && bsDay) {
+      daySelect.value = String(bsDay);
+    }
+    backdrop.classList.add('is-open');
+    const titleInput = document.getElementById('id_marker_title');
+    if (titleInput) {
+      titleInput.focus();
+    }
+  }
+
+  function closeMarkerModal() {
+    document.getElementById('markerModalBackdrop').classList.remove('is-open');
+  }
+
+  function toggleInlineForm(elementId) {
+    const el = document.getElementById(elementId);
+    if (el) {
+      el.classList.toggle('is-open');
+    }
+  }
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+      closeMarkerModal();
+    }
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,12 @@
+services:
+  financy:
+    container_name: financy
+    image: financy:latest
+    build: .
+    ports:
+      - "8005:8005"
+    volumes:
+      - ./data:/app/data
+    env_file:
+      - .env
+    restart: unless-stopped

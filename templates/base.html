@@ -1,0 +1,50 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Financy // Personal Money Tracker{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{% static 'images/favicon.png' %}">
+  <link rel="apple-touch-icon" href="{% static 'img/financy-logo.png' %}">
+
+  <!-- Open Graph Meta Tags -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Financy">
+  <meta property="og:title" content="Financy // Personal Money, BS Calendar & EMI Tracker">
+  <meta property="og:description" content="Track monthly salary, daily expenses, loan EMIs, and third-party IOUs on a full Nepali Bikram Sambat (BS) calendar dashboard.">
+  <meta property="og:url" content="{{ request.build_absolute_uri }}">
+  <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'images/og-preview.jpg' %}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+
+  <!-- Twitter / X Large Card Meta Tags -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Financy // Personal Money, BS Calendar & EMI Tracker">
+  <meta name="twitter:description" content="Track monthly salary, daily expenses, loan EMIs, and third-party IOUs on a full Nepali Bikram Sambat (BS) calendar dashboard.">
+  <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'images/og-preview.jpg' %}">
+
+  <link rel="stylesheet" href="{% static 'css/brutal.css' %}">
+</head>
+<body>
+  {% if user.is_authenticated %}
+  <header class="brutal-navbar">
+    <div class="brutal-navbar-inner">
+      <a href="{% url 'dashboard' %}" class="brutal-brand">
+        <img src="{% static 'img/financy-logo.png' %}" alt="Financy Logo" class="brand-logo-img">
+        <span>FINANCY</span>
+      </a>
+      <div class="brutal-nav-actions">
+        <span class="brutal-badge">ADMIN ACCESS</span>
+        <form method="post" action="{% url 'logout' %}" style="margin: 0;">
+          {% csrf_token %}
+          <button type="submit" class="brutal-btn btn-red">Logout</button>
+        </form>
+      </div>
+    </div>
+  </header>
+  {% endif %}
+
+  {% block content %}{% endblock %}
+</body>
+</html>
