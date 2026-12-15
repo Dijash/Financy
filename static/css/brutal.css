@@ -991,8 +991,16 @@ input[type="checkbox"]:focus {
 /* BS Date Inline Selects */
 .bs-date-selects {
   display: grid;
-  grid-template-columns: 1fr 1.3fr 0.8fr;
+  grid-template-columns: 1.05fr 1.45fr 0.8fr;
   gap: 0.45rem;
+}
+
+.bs-date-selects select {
+  padding: 0.6rem 1.65rem 0.6rem 0.55rem;
+  font-size: 0.88rem;
+  background-position: right 0.45rem center;
+  background-size: 10px 10px;
+  min-width: 0;
 }
 
 .ad-date-sub {
