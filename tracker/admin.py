@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import CalendarMarker, EMIPayment, EMIPlan, Expense, MonthlySalary
+from .models import CalendarMarker, EMIPayment, EMIPlan, Expense, ExtraIncome, MonthlySalary
 
 
 @admin.register(MonthlySalary)
@@ -39,6 +39,14 @@ class EMIPaymentAdmin(admin.ModelAdmin):
     list_display = ('emi_plan', 'bs_year', 'bs_month', 'amount_paid', 'paid_date', 'expense')
     list_filter = ('bs_year', 'bs_month')
     search_fields = ('emi_plan__title',)
+
+
+@admin.register(ExtraIncome)
+class ExtraIncomeAdmin(admin.ModelAdmin):
+    list_display = ('title', 'amount', 'source', 'date', 'created_at')
+    list_filter = ('date',)
+    search_fields = ('title', 'source', 'note')
+    date_hierarchy = 'date'
 
 
 @admin.register(CalendarMarker)

@@ -20,4 +20,6 @@ urlpatterns = [
     path('ious/settle/', views.settle_iou_view, name='settle_iou'),
     path('report/pdf/', views.download_pdf_report_view, name='download_pdf_report'),
     path('report/email/', views.send_email_report_view, name='send_email_report'),
+    path('pocket-money/add/', views.add_pocket_money_view, name='add_pocket_money'),
+    path('pocket-money/<int:pk>/delete/', views.delete_pocket_money_view, name='delete_pocket_money'),
 ]

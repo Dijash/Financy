@@ -20,7 +20,7 @@ from .bs_utils import (
     get_today_bs,
 )
 from .decorators import admin_only
-from .models import CalendarMarker, EMIPayment, EMIPlan, Expense, MonthlySalary
+from .models import CalendarMarker, EMIPayment, EMIPlan, Expense, ExtraIncome, MonthlySalary
 
 
 def _parse_bs_month_param(month_str):
@@ -116,12 +116,15 @@ def dashboard_view(request):
 
     expenses = Expense.objects.filter(date__range=(start_ad, end_ad))
     markers = CalendarMarker.objects.filter(date__range=(start_ad, end_ad))
+    pocket_money_entries = ExtraIncome.objects.filter(date__range=(start_ad, end_ad))
+    pocket_money_total = pocket_money_entries.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+    total_income = salary_amount + pocket_money_total
 
     total_spent = expenses.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-    remaining_balance = salary_amount - total_spent
+    remaining_balance = total_income - total_spent
 
-    if salary_amount > 0:
-        spent_percentage = ((total_spent / salary_amount) * Decimal('100')).quantize(Decimal('0.1'))
+    if total_income > 0:
+        spent_percentage = ((total_spent / total_income) * Decimal('100')).quantize(Decimal('0.1'))
     else:
         spent_percentage = Decimal('0.0')
     spent_bar_percentage = min(spent_percentage, Decimal('100.0'))
@@ -133,7 +136,7 @@ def dashboard_view(request):
 
     daily_average = (total_spent / Decimal(elapsed_days)).quantize(Decimal('0.01'))
     projected_spend = (daily_average * Decimal(total_bs_days)).quantize(Decimal('0.01'))
-    projected_over_salary = salary_amount > 0 and projected_spend > salary_amount
+    projected_over_salary = total_income > 0 and projected_spend > total_income
 
     impulse_total = (
         expenses.filter(is_impulse=True).aggregate(total=Sum('amount'))['total']
@@ -218,7 +221,7 @@ def dashboard_view(request):
         expenses.filter(is_settled=False).exclude(paid_by='').aggregate(total=Sum('amount'))['total']
         or Decimal('0.00')
     )
-    true_free_cash = salary_amount - self_spent - emi_unpaid_total
+    true_free_cash = total_income - self_spent - emi_unpaid_total
 
     # Per-person IOU aggregation across all unsettled third-party expenses & orphan EMI payments
     iou_groups = defaultdict(list)
@@ -274,6 +277,10 @@ def dashboard_view(request):
     for marker in markers:
         markers_by_ad_date[marker.date].append(marker)
 
+    pocket_by_ad_date = defaultdict(Decimal)
+    for pm in pocket_money_entries:
+        pocket_by_ad_date[pm.date] += pm.amount
+
     calendar_weeks = build_bs_month_grid(bs_year, bs_month)
     for week in calendar_weeks:
         for day in week:
@@ -283,6 +290,7 @@ def dashboard_view(request):
             day_markers = markers_by_ad_date.get(day['ad_date'], [])
             day['expenses'] = day_expenses
             day['expense_total'] = sum((e.amount for e in day_expenses), Decimal('0.00'))
+            day['pocket_money_total'] = pocket_by_ad_date.get(day['ad_date'], Decimal('0.00'))
             day['markers'] = day_markers
             day['emis'] = emis_by_due_day.get(day['bs_day'], [])
             day['is_salary_received'] = (
@@ -305,6 +313,9 @@ def dashboard_view(request):
         'salary_amount': salary_amount,
         'salary_note': salary_note,
         'received_bs_day': received_bs_day,
+        'pocket_money_entries': pocket_money_entries,
+        'pocket_money_total': pocket_money_total,
+        'total_income': total_income,
         'expenses': expenses,
         'markers': markers,
         'marker_types': CalendarMarker.MarkerType.choices,
@@ -861,3 +872,52 @@ def send_email_report_view(request):
         messages.error(request, f'Failed to send email report: {exc}')
 
     return _dashboard_bs_redirect(bs_year, bs_month)
+
+
+@admin_only
+@require_POST
+def add_pocket_money_view(request):
+    """Add pocket money / extra income from BS date fields and redirect to its BS month."""
+    today_bs = get_today_bs()
+    bs_year, bs_month, bs_day = _parse_bs_fields(request.POST, today_bs)
+
+    title = (request.POST.get('title') or '').strip()[:120]
+    raw_amount = (request.POST.get('amount') or '').strip()
+    source = (request.POST.get('source') or '').strip()[:80]
+    note = (request.POST.get('note') or '').strip()[:255]
+
+    if not title:
+        messages.error(request, 'Pocket money title is required.')
+        return _dashboard_bs_redirect(bs_year, bs_month)
+
+    try:
+        amount = Decimal(raw_amount)
+        if amount <= 0:
+            raise InvalidOperation('Amount must be positive')
+    except (InvalidOperation, ValueError):
+        messages.error(request, 'Please enter a valid positive pocket money amount.')
+        return _dashboard_bs_redirect(bs_year, bs_month)
+
+    income_date = bs_to_ad(bs_year, bs_month, bs_day)
+    ExtraIncome.objects.create(
+        title=title,
+        amount=amount,
+        source=source,
+        date=income_date,
+        note=note,
+    )
+    messages.success(request, f'Added Rs. {amount} pocket money ("{title}").')
+    return _dashboard_bs_redirect(bs_year, bs_month)
+
+
+@admin_only
+def delete_pocket_money_view(request, pk):
+    """Delete an ExtraIncome entry on POST and redirect back to its BS month."""
+    if request.method != 'POST':
+        return redirect('dashboard')
+
+    entry = get_object_or_404(ExtraIncome, pk=pk)
+    bs_d = ad_to_bs(entry.date)
+    entry.delete()
+    messages.success(request, 'Pocket money entry deleted.')
+    return _dashboard_bs_redirect(bs_d.year, bs_d.month)

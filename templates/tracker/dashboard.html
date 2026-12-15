@@ -39,15 +39,15 @@
   <!-- Band 2: Top KPI Grid -->
   <section class="kpi-grid">
     <article class="brutal-card card-yellow kpi-card">
-      <div class="kpi-label">MONTHLY SALARY</div>
-      <div class="kpi-value money-figure">Rs. {{ salary_amount|floatformat:2|intcomma }}</div>
-      <div class="kpi-sub">{% if salary_note %}{{ salary_note }}{% else %}Income target for {{ bs_month_name }} {{ bs_year }}{% endif %}</div>
+      <div class="kpi-label">{% if pocket_money_total > 0 %}TOTAL MONEY{% else %}MONTHLY SALARY{% endif %}</div>
+      <div class="kpi-value money-figure">Rs. {{ total_income|floatformat:2|intcomma }}</div>
+      <div class="kpi-sub">{% if pocket_money_total > 0 %}Salary Rs. {{ salary_amount|floatformat:2|intcomma }} + Pocket Rs. {{ pocket_money_total|floatformat:2|intcomma }}{% elif salary_note %}{{ salary_note }}{% else %}Income target for {{ bs_month_name }} {{ bs_year }}{% endif %}</div>
     </article>
 
     <article class="brutal-card card-red kpi-card">
       <div class="kpi-label">TOTAL SPENT</div>
       <div class="kpi-value money-figure">Rs. {{ total_spent|floatformat:2|intcomma }}</div>
-      <div class="kpi-sub"><span class="money-figure">{{ spent_percentage }}%</span> of salary used</div>
+      <div class="kpi-sub"><span class="money-figure">{{ spent_percentage }}%</span> of total money used</div>
     </article>
 
     <article class="brutal-card {% if true_free_cash < 0 %}card-red{% else %}card-green{% endif %} kpi-card">
@@ -257,6 +257,116 @@
     {% endif %}
   </section>
 
+  <!-- Pocket Money & Extra Income Section -->
+  <section class="brutal-card">
+    <div class="emi-header">
+      <h2 class="bs-cal-title">POCKET MONEY &amp; EXTRA INCOME // {{ bs_month_name|upper }} {{ bs_year }}</h2>
+      <span class="brutal-badge badge-green">TOTAL ADDED: <span class="money-figure">+Rs. {{ pocket_money_total|floatformat:2|intcomma }}</span></span>
+    </div>
+
+    <div class="ledger-grid">
+      <article class="brutal-card" style="box-shadow: var(--shadow-sm);">
+        <h3 class="card-heading">ADD POCKET MONEY</h3>
+        <form method="post" action="{% url 'add_pocket_money' %}">
+          {% csrf_token %}
+
+          <div class="form-group">
+            <label class="form-label" for="id_pm_title">Title</label>
+            <input type="text" id="id_pm_title" name="title" maxlength="120" placeholder="e.g. Pocket Money, Cash Gift" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="id_pm_amount">Amount (Rs.)</label>
+            <input type="number" id="id_pm_amount" name="amount" step="0.01" min="0.01" placeholder="0.00" required class="money-figure">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="id_pm_source">From / Source (optional)</label>
+            <input type="text" id="id_pm_source" name="source" maxlength="80" placeholder="e.g. Mom, Dad, Freelance">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">BS Date (Year / Month / Day)</label>
+            <div class="bs-date-selects">
+              <select name="bs_year" aria-label="Pocket Money BS Year">
+                {% for y in bs_years_list %}
+                <option value="{{ y }}" {% if y|eq:today_bs.year %}selected{% endif %}>{{ y }}</option>
+                {% endfor %}
+              </select>
+              <select name="bs_month" aria-label="Pocket Money BS Month">
+                {% for m_num, m_name in bs_months_list %}
+                <option value="{{ m_num }}" {% if m_num|eq:today_bs.month %}selected{% endif %}>{{ m_name }}</option>
+                {% endfor %}
+              </select>
+              <select name="bs_day" aria-label="Pocket Money BS Day">
+                {% for d in bs_days_list %}
+                <option value="{{ d }}" {% if d|eq:today_bs.day %}selected{% endif %}>{{ d }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="id_pm_note">Note (optional)</label>
+            <input type="text" id="id_pm_note" name="note" maxlength="255" placeholder="e.g. Festival gift">
+          </div>
+
+          <button type="submit" class="brutal-btn btn-green btn-full">+ ADD POCKET MONEY</button>
+        </form>
+      </article>
+
+      <article class="brutal-card" style="box-shadow: var(--shadow-sm);">
+        <h3 class="card-heading">POCKET MONEY RECEIVED</h3>
+        {% if pocket_money_entries %}
+        <div class="table-scroll">
+          <table class="brutal-table">
+            <thead>
+              <tr>
+                <th>BS Date</th>
+                <th>Title &amp; Source</th>
+                <th class="num-col">Amount</th>
+                <th>Del</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for pm in pocket_money_entries %}
+              <tr>
+                <td class="money-figure">
+                  {{ pm.date|to_bs }}
+                  <span class="ad-date-sub">{{ pm.date|date:"M d, Y" }}</span>
+                </td>
+                <td>
+                  <strong>{{ pm.title }}</strong>
+                  {% if pm.source or pm.note %}
+                  <div class="ledger-subline">
+                    {% if pm.source %}
+                    <span class="cat-pill">FROM: {{ pm.source|upper }}</span>
+                    {% endif %}
+                    {% if pm.note %}
+                    <span class="emi-note-text">{{ pm.note }}</span>
+                    {% endif %}
+                  </div>
+                  {% endif %}
+                </td>
+                <td class="num-col money-figure">+Rs. {{ pm.amount|floatformat:2|intcomma }}</td>
+                <td>
+                  <form method="post" action="{% url 'delete_pocket_money' pm.pk %}" style="margin: 0;">
+                    {% csrf_token %}
+                    <button type="submit" class="brutal-btn btn-red btn-xs" title="Delete pocket money">X</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No pocket money or extra income logged for {{ bs_month_name }} {{ bs_year }}.</div>
+        {% endif %}
+      </article>
+    </div>
+  </section>
+
   <!-- Nepali BS Calendar Section -->
   <section class="brutal-card">
     <div class="bs-cal-header">
@@ -331,9 +441,14 @@
             {% endfor %}
           </div>
 
-          {% if day.expense_total > 0 %}
+          {% if day.expense_total > 0 or day.pocket_money_total > 0 %}
           <div class="bs-day-bottom">
+            {% if day.pocket_money_total > 0 %}
+            <span class="income-day-pill money-figure">+Rs. {{ day.pocket_money_total|floatformat:0|intcomma }}</span>
+            {% endif %}
+            {% if day.expense_total > 0 %}
             <span class="expense-day-pill money-figure">-Rs. {{ day.expense_total|floatformat:0|intcomma }}</span>
+            {% endif %}
           </div>
           {% endif %}
         </div>

@@ -121,7 +121,20 @@ input[type="date"]:focus,
 input[type="email"]:focus,
 select:focus,
 textarea:focus {
-  background: #FFE600;
+  background-color: #FFE600;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-right: 2.25rem;
+  background-color: #FFFFFF;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M1.5 3.5L6 8.5L10.5 3.5' fill='none' stroke='%23111111' stroke-width='2.2' stroke-linecap='square'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 12px 12px;
+  cursor: pointer;
 }
 
 input[type="checkbox"] {
@@ -390,7 +403,7 @@ input[type="checkbox"]:focus {
 .salary-inline-form select[name="received_bs_day"] {
   flex: 1 1 185px;
   min-width: 185px;
-  padding-right: 1.75rem;
+  padding-right: 2.25rem;
 }
 
 .month-report-actions {
@@ -1396,4 +1409,38 @@ input[type="checkbox"]:focus {
   display: flex;
   align-items: center;
   gap: 0.55rem;
+}
+
+.badge-green {
+  background: var(--accent-green);
+}
+
+.income-day-pill {
+  padding: 0.1rem 0.35rem;
+  background: var(--accent-green);
+  border: 1.5px solid #111111;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.bs-day-bottom {
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.badge-green {
+  background: var(--accent-green);
+}
+
+.income-day-pill {
+  padding: 0.1rem 0.35rem;
+  background: var(--accent-green);
+  border: 1.5px solid #111111;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.bs-day-bottom {
+  gap: 0.25rem;
+  flex-wrap: wrap;
 }

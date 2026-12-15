@@ -1,5 +1,6 @@
 from collections import defaultdict
 from decimal import Decimal
+from html import escape
 from io import BytesIO
 
 from django.db.models import Q, Sum
@@ -10,7 +11,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .bs_utils import BS_MONTH_NAMES, ad_to_bs, bs_to_ad, days_in_bs_month
-from .models import EMIPayment, EMIPlan, Expense, MonthlySalary
+from .models import EMIPayment, EMIPlan, Expense, ExtraIncome, MonthlySalary
 
 INK = colors.HexColor('#111111')
 CANVAS = colors.HexColor('#F4F1EA')
@@ -25,8 +26,13 @@ def _fmt_rs(value):
     return f'Rs. {Decimal(value):,.2f}'
 
 
+def _bs_label(ad_date):
+    bs_d = ad_to_bs(ad_date)
+    return f"{bs_d.day} {BS_MONTH_NAMES.get(bs_d.month, '')} {bs_d.year}"
+
+
 def build_monthly_report_data(bs_year, bs_month):
-    """Gather all monthly financial metrics, categories, EMIs, IOUs, and expenses for (bs_year, bs_month)."""
+    """Gather all monthly financial metrics, pocket money, categories with items, EMIs, IOUs, and expenses."""
     bs_month_name = BS_MONTH_NAMES.get(bs_month, str(bs_month))
     total_bs_days = days_in_bs_month(bs_year, bs_month)
     start_ad = bs_to_ad(bs_year, bs_month, 1)
@@ -40,16 +46,17 @@ def build_monthly_report_data(bs_year, bs_month):
     salary_obj = MonthlySalary.objects.filter(bs_year=bs_year, bs_month=bs_month).first()
     salary_amount = salary_obj.amount if salary_obj else Decimal('0.00')
 
-    expenses = Expense.objects.filter(date__range=(start_ad, end_ad))
-    total_spent = expenses.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-    self_spent = (
-        expenses.filter(Q(paid_by='') | Q(is_settled=True)).aggregate(total=Sum('amount'))['total']
-        or Decimal('0.00')
+    pocket_money_entries = list(ExtraIncome.objects.filter(date__range=(start_ad, end_ad)))
+    pocket_money_total = sum((pm.amount for pm in pocket_money_entries), Decimal('0.00'))
+    total_income = salary_amount + pocket_money_total
+
+    expenses = list(Expense.objects.filter(date__range=(start_ad, end_ad)))
+    total_spent = sum((e.amount for e in expenses), Decimal('0.00'))
+    self_spent = sum(
+        (e.amount for e in expenses if not e.is_paid_by_other or e.is_settled),
+        Decimal('0.00'),
     )
-    impulse_total = (
-        expenses.filter(is_impulse=True).aggregate(total=Sum('amount'))['total']
-        or Decimal('0.00')
-    )
+    impulse_total = sum((e.amount for e in expenses if e.is_impulse), Decimal('0.00'))
 
     payments_by_plan = {
         p.emi_plan_id: p
@@ -74,28 +81,35 @@ def build_monthly_report_data(bs_year, bs_month):
             'installment': info,
         })
 
-    net_savings = salary_amount - total_spent
-    true_free_cash = salary_amount - self_spent - emi_unpaid_total
+    net_savings = total_income - total_spent
+    true_free_cash = total_income - self_spent - emi_unpaid_total
     savings_rate = (
-        ((net_savings / salary_amount) * Decimal('100')).quantize(Decimal('0.1'))
-        if salary_amount > 0
+        ((net_savings / total_income) * Decimal('100')).quantize(Decimal('0.1'))
+        if total_income > 0
         else Decimal('0.0')
     )
 
-    raw_categories = expenses.values('category').annotate(total=Sum('amount')).order_by('-total')
+    items_by_cat = defaultdict(list)
+    totals_by_cat = defaultdict(Decimal)
+    for exp in expenses:
+        items_by_cat[exp.category].append(exp)
+        totals_by_cat[exp.category] += exp.amount
+
+    sorted_cats = sorted(totals_by_cat.items(), key=lambda kv: kv[1], reverse=True)
     categories = []
-    for idx, row in enumerate(raw_categories):
-        cat_total = row['total'] or Decimal('0.00')
+    for idx, (cat_code, cat_total) in enumerate(sorted_cats):
         pct = (
             ((cat_total / total_spent) * Decimal('100')).quantize(Decimal('0.1'))
             if total_spent > 0
             else Decimal('0.0')
         )
         categories.append({
-            'label': Expense.Category(row['category']).label,
+            'code': cat_code,
+            'label': Expense.Category(cat_code).label,
             'total': cat_total,
             'percentage': pct,
             'is_top_leak': idx == 0 and cat_total > 0,
+            'items': items_by_cat[cat_code],
         })
 
     iou_groups = defaultdict(Decimal)
@@ -111,6 +125,9 @@ def build_monthly_report_data(bs_year, bs_month):
         'bs_month_name': bs_month_name,
         'ad_range': ad_range,
         'salary_amount': salary_amount,
+        'pocket_money_entries': pocket_money_entries,
+        'pocket_money_total': pocket_money_total,
+        'total_income': total_income,
         'total_spent': total_spent,
         'self_spent': self_spent,
         'net_savings': net_savings,
@@ -121,7 +138,7 @@ def build_monthly_report_data(bs_year, bs_month):
         'categories': categories,
         'emis': emi_rows,
         'ious': ious,
-        'expenses': list(expenses),
+        'expenses': expenses,
     }
 
 
@@ -214,11 +231,14 @@ def generate_monthly_brutal_pdf(bs_year, bs_month):
 
     # 4-Column KPI Grid
     savings_bg = GREEN if data['net_savings'] >= 0 else RED
+    total_money_cell = _fmt_rs(data['total_income'])
+    if data['pocket_money_total'] > 0:
+        total_money_cell += f"\n(Sal {_fmt_rs(data['salary_amount'])}\n+ PM {_fmt_rs(data['pocket_money_total'])})"
     kpi_tbl = Table(
         [
-            ['MONTHLY SALARY', 'TOTAL SPENT', 'NET SAVINGS', 'IMPULSE SPEND'],
+            ['TOTAL MONEY', 'TOTAL SPENT', 'NET SAVINGS', 'IMPULSE SPEND'],
             [
-                _fmt_rs(data['salary_amount']),
+                total_money_cell,
                 _fmt_rs(data['total_spent']),
                 f"{_fmt_rs(data['net_savings'])}\n({data['savings_rate']}%)",
                 _fmt_rs(data['impulse_total']),
@@ -235,53 +255,109 @@ def generate_monthly_brutal_pdf(bs_year, bs_month):
         ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
         ('FONTSIZE', (0, 0), (-1, 0), 7.5),
         ('FONTNAME', (0, 1), (-1, 1), 'Courier-Bold'),
-        ('FONTSIZE', (0, 1), (-1, 1), 10),
+        ('FONTSIZE', (0, 1), (-1, 1), 9),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('LEFTPADDING', (0, 0), (-1, -1), 7),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 7),
+        ('LEFTPADDING', (0, 0), (-1, -1), 6),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 6),
         ('TOPPADDING', (0, 0), (-1, -1), 6),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
     ]))
     story.append(kpi_tbl)
     story.append(Spacer(1, 5 * mm))
 
-    # Category Breakdown
-    story.append(Paragraph('CATEGORY BREAKDOWN', sec_style))
-    if data['categories']:
-        cat_rows = [['CATEGORY', 'AMOUNT', 'SHARE', 'STATUS']]
-        for cat in data['categories']:
-            cat_rows.append([
-                cat['label'],
-                _fmt_rs(cat['total']),
-                f"{cat['percentage']}%",
-                'TOP SPENDING LEAK' if cat['is_top_leak'] else '-',
+    # Pocket Money / Extra Income
+    if data['pocket_money_entries']:
+        story.append(Paragraph('POCKET MONEY & EXTRA INCOME', sec_style))
+        pm_rows = [['BS DATE', 'TITLE & SOURCE', 'AMOUNT']]
+        for pm in data['pocket_money_entries']:
+            details = f'<b>{escape(pm.title)}</b>'
+            extra = []
+            if pm.source:
+                extra.append(f'From: {escape(pm.source)}')
+            if pm.note:
+                extra.append(f'"{escape(pm.note)}"')
+            if extra:
+                details += '<br/>' + ' | '.join(extra)
+            pm_rows.append([
+                Paragraph(_bs_label(pm.date), cell_style),
+                Paragraph(details, cell_style),
+                f"+{_fmt_rs(pm.amount)}",
             ])
-        cat_tbl = Table(
-            cat_rows,
-            colWidths=[content_width * 0.42, content_width * 0.22, content_width * 0.14, content_width * 0.22],
+        pm_tbl = Table(
+            pm_rows,
+            colWidths=[content_width * 0.24, content_width * 0.54, content_width * 0.22],
+            repeatRows=1,
         )
-        cat_style = [
+        pm_tbl.setStyle(TableStyle([
             ('GRID', (0, 0), (-1, -1), 1.5, INK),
-            ('BACKGROUND', (0, 0), (-1, 0), INK),
-            ('TEXTCOLOR', (0, 0), (-1, 0), WHITE),
+            ('BACKGROUND', (0, 0), (-1, 0), GREEN),
             ('BACKGROUND', (0, 1), (-1, -1), WHITE),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
             ('FONTSIZE', (0, 0), (-1, -1), 8.5),
-            ('FONTNAME', (1, 1), (2, -1), 'Courier-Bold'),
-            ('ALIGN', (1, 1), (2, -1), 'RIGHT'),
+            ('FONTNAME', (2, 1), (2, -1), 'Courier-Bold'),
+            ('ALIGN', (2, 1), (2, -1), 'RIGHT'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
             ('LEFTPADDING', (0, 0), (-1, -1), 6),
             ('RIGHTPADDING', (0, 0), (-1, -1), 6),
             ('TOPPADDING', (0, 0), (-1, -1), 5),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-        ]
-        if data['categories'][0]['is_top_leak']:
-            cat_style.append(('BACKGROUND', (3, 1), (3, 1), RED))
-            cat_style.append(('FONTNAME', (3, 1), (3, 1), 'Helvetica-Bold'))
-        cat_tbl.setStyle(TableStyle(cat_style))
-        story.append(cat_tbl)
+        ]))
+        story.append(pm_tbl)
+        story.append(Spacer(1, 4 * mm))
+
+    # Category Breakdown with Itemized Spendings
+    story.append(Paragraph('CATEGORY BREAKDOWN & ITEMIZED SPENDINGS', sec_style))
+    if data['categories']:
+        for cat in data['categories']:
+            leak_tag = ' [TOP SPENDING LEAK]' if cat['is_top_leak'] else ''
+            cat_rows = [[
+                Paragraph(f"<b>{escape(cat['label'].upper())}{leak_tag}</b>", cell_bold),
+                f"{cat['percentage']}%",
+                _fmt_rs(cat['total']),
+            ]]
+            for exp in cat['items']:
+                tags = []
+                if exp.is_impulse:
+                    tags.append('[IMPULSE]')
+                if exp.is_paid_by_other:
+                    status = 'SETTLED' if exp.is_settled else 'OWED'
+                    tags.append(f'[PAID BY: {escape(exp.paid_by.upper())} | {status}]')
+                if exp.note:
+                    tags.append(f'"{escape(exp.note)}"')
+                item_label = f"<b>{escape(exp.title)}</b>"
+                if tags:
+                    item_label += '<br/>' + ' '.join(tags)
+                cat_rows.append([
+                    Paragraph(item_label, cell_style),
+                    Paragraph(_bs_label(exp.date), cell_style),
+                    _fmt_rs(exp.amount),
+                ])
+
+            cat_tbl = Table(
+                cat_rows,
+                colWidths=[content_width * 0.56, content_width * 0.23, content_width * 0.21],
+            )
+            hdr_bg = RED if cat['is_top_leak'] else YELLOW
+            cat_tbl.setStyle(TableStyle([
+                ('GRID', (0, 0), (-1, -1), 1.5, INK),
+                ('BACKGROUND', (0, 0), (-1, 0), hdr_bg),
+                ('BACKGROUND', (0, 1), (-1, -1), WHITE),
+                ('FONTNAME', (1, 0), (2, 0), 'Courier-Bold'),
+                ('FONTNAME', (2, 1), (2, -1), 'Courier-Bold'),
+                ('ALIGN', (1, 0), (2, 0), 'RIGHT'),
+                ('ALIGN', (2, 1), (2, -1), 'RIGHT'),
+                ('FONTSIZE', (0, 0), (-1, -1), 8.5),
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                ('LEFTPADDING', (0, 0), (-1, -1), 6),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ]))
+            story.append(cat_tbl)
+            story.append(Spacer(1, 3 * mm))
     else:
         story.append(Paragraph('No expenses recorded for this BS month.', cell_style))
-    story.append(Spacer(1, 4 * mm))
+        story.append(Spacer(1, 3 * mm))
 
     # EMI & Fixed Commitments
     if data['emis']:
@@ -350,21 +426,19 @@ def generate_monthly_brutal_pdf(bs_year, bs_month):
     if data['expenses']:
         exp_rows = [['BS DATE', 'ITEM & NOTES', 'CATEGORY', 'AMOUNT']]
         for exp in data['expenses']:
-            bs_d = ad_to_bs(exp.date)
-            bs_label = f"{bs_d.day} {BS_MONTH_NAMES.get(bs_d.month, '')} {bs_d.year}"
             tags = []
             if exp.is_impulse:
                 tags.append('[IMPULSE]')
             if exp.is_paid_by_other:
                 status = 'SETTLED' if exp.is_settled else 'OWED'
-                tags.append(f'[PAID BY: {exp.paid_by.upper()} | {status}]')
+                tags.append(f'[PAID BY: {escape(exp.paid_by.upper())} | {status}]')
             if exp.note:
-                tags.append(f'"{exp.note}"')
-            item_html = f'<b>{exp.title}</b>'
+                tags.append(f'"{escape(exp.note)}"')
+            item_html = f'<b>{escape(exp.title)}</b>'
             if tags:
                 item_html += '<br/>' + ' '.join(tags)
             exp_rows.append([
-                Paragraph(bs_label, cell_style),
+                Paragraph(_bs_label(exp.date), cell_style),
                 Paragraph(item_html, cell_style),
                 Paragraph(exp.get_category_display(), cell_bold),
                 _fmt_rs(exp.amount),
