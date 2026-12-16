@@ -103,6 +103,35 @@ def build_monthly_report_data(bs_year, bs_month):
             if total_spent > 0
             else Decimal('0.0')
         )
+        # Accumulate duplicate item names within this category
+        grouped_map = {}
+        for exp in items_by_cat[cat_code]:
+            key = exp.title.strip().lower()
+            if key not in grouped_map:
+                grouped_map[key] = {
+                    'title': exp.title.strip(),
+                    'amount': Decimal('0.00'),
+                    'count': 0,
+                    'dates': [],
+                    'tags': [],
+                }
+            entry = grouped_map[key]
+            entry['amount'] += exp.amount
+            entry['count'] += 1
+            date_lbl = _bs_label(exp.date)
+            if date_lbl not in entry['dates']:
+                entry['dates'].append(date_lbl)
+            if exp.is_impulse and '[IMPULSE]' not in entry['tags']:
+                entry['tags'].append('[IMPULSE]')
+            if exp.is_paid_by_other:
+                status = 'SETTLED' if exp.is_settled else 'OWED'
+                tag = f'[PAID BY: {exp.paid_by.upper()} | {status}]'
+                if tag not in entry['tags']:
+                    entry['tags'].append(tag)
+            if exp.note and f'"{exp.note}"' not in entry['tags']:
+                entry['tags'].append(f'"{exp.note}"')
+
+        grouped_items = sorted(grouped_map.values(), key=lambda g: g['amount'], reverse=True)
         categories.append({
             'code': cat_code,
             'label': Expense.Category(cat_code).label,
@@ -110,6 +139,7 @@ def build_monthly_report_data(bs_year, bs_month):
             'percentage': pct,
             'is_top_leak': idx == 0 and cat_total > 0,
             'items': items_by_cat[cat_code],
+            'grouped_items': grouped_items,
         })
 
     iou_groups = defaultdict(Decimal)
@@ -315,22 +345,19 @@ def generate_monthly_brutal_pdf(bs_year, bs_month):
                 f"{cat['percentage']}%",
                 _fmt_rs(cat['total']),
             ]]
-            for exp in cat['items']:
-                tags = []
-                if exp.is_impulse:
-                    tags.append('[IMPULSE]')
-                if exp.is_paid_by_other:
-                    status = 'SETTLED' if exp.is_settled else 'OWED'
-                    tags.append(f'[PAID BY: {escape(exp.paid_by.upper())} | {status}]')
-                if exp.note:
-                    tags.append(f'"{escape(exp.note)}"')
-                item_label = f"<b>{escape(exp.title)}</b>"
-                if tags:
-                    item_label += '<br/>' + ' '.join(tags)
+            for grp in cat['grouped_items']:
+                count_suffix = f" ({grp['count']}x)" if grp['count'] > 1 else ''
+                item_label = f"<b>{escape(grp['title'])}{count_suffix}</b>"
+                if grp['tags']:
+                    escaped_tags = [escape(t) for t in grp['tags']]
+                    item_label += '<br/>' + ' '.join(escaped_tags)
+                dates_str = ', '.join(grp['dates'][:3])
+                if len(grp['dates']) > 3:
+                    dates_str += f" (+{len(grp['dates']) - 3})"
                 cat_rows.append([
                     Paragraph(item_label, cell_style),
-                    Paragraph(_bs_label(exp.date), cell_style),
-                    _fmt_rs(exp.amount),
+                    Paragraph(dates_str, cell_style),
+                    _fmt_rs(grp['amount']),
                 ])
 
             cat_tbl = Table(

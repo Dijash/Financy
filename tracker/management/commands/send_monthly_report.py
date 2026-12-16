@@ -17,15 +17,13 @@ def send_brutal_monthly_email(bs_year, bs_month, recipient_email):
 
     subject = f"FINANCY // {data['bs_month_name'].upper()} {bs_year} BS Monthly Statement"
 
-    # Build plain-text category & item breakdown
+    # Build plain-text category & accumulated item breakdown
     cat_lines = []
     for cat in data['categories']:
         cat_lines.append(f"- {cat['label']}: Rs. {cat['total']:,.2f} ({cat['percentage']}%)")
-        for exp in cat['items']:
-            bs_d = ad_to_bs(exp.date)
-            cat_lines.append(
-                f"    • {exp.title} ({bs_d.day} {BS_MONTH_NAMES.get(bs_d.month, '')}) — Rs. {exp.amount:,.2f}"
-            )
+        for grp in cat['grouped_items']:
+            qty = f" ({grp['count']}x)" if grp['count'] > 1 else ''
+            cat_lines.append(f"    • {grp['title']}{qty} — Rs. {grp['amount']:,.2f}")
     cat_text_block = '\n'.join(cat_lines) if cat_lines else 'No expenses recorded.'
 
     text_body = (
@@ -40,14 +38,15 @@ def send_brutal_monthly_email(bs_year, bs_month, recipient_email):
         f"Full brutalist statement PDF is attached ({filename})."
     )
 
-    # Build HTML category & item breakdown
+    # Build HTML category & accumulated item breakdown
     cat_html_blocks = []
     for cat in data['categories']:
         hdr_bg = '#FF4D4D' if cat['is_top_leak'] else '#FFE600'
         item_rows = ''.join(
-            f"<tr><td style='border-top:1px solid #111111;padding:6px 8px;'>{escape(exp.title)}</td>"
-            f"<td style='border-top:1px solid #111111;padding:6px 8px;text-align:right;font-family:monospace;'>Rs. {exp.amount:,.2f}</td></tr>"
-            for exp in cat['items']
+            f"<tr><td style='border-top:1px solid #111111;padding:6px 8px;'>{escape(grp['title'])}"
+            f"{' (' + str(grp['count']) + 'x)' if grp['count'] > 1 else ''}</td>"
+            f"<td style='border-top:1px solid #111111;padding:6px 8px;text-align:right;font-family:monospace;'>Rs. {grp['amount']:,.2f}</td></tr>"
+            for grp in cat['grouped_items']
         )
         cat_html_blocks.append(
             f"<table style='width:100%;border-collapse:collapse;border:2px solid #111111;margin-bottom:10px;font-size:12px;'>"
