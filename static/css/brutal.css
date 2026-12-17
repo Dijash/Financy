@@ -1580,11 +1580,14 @@ input[type="checkbox"]:focus {
 
   .month-report-actions > * {
     flex: 1 1 0;
-    text-align: center;
+    display: flex;
   }
 
-  .month-report-actions form button {
+  .month-report-actions .brutal-btn {
     width: 100%;
+    white-space: nowrap;
+    font-size: 0.8rem;
+    padding: 0.55rem 0.65rem;
   }
 
   .salary-inline-form {
@@ -1594,9 +1597,10 @@ input[type="checkbox"]:focus {
 
   .salary-inline-form input,
   .salary-inline-form select {
-    flex: none;
+    flex: none !important;
     width: 100%;
     min-width: 0;
+    height: 46px;
   }
 
   .salary-inline-actions {
@@ -1605,6 +1609,27 @@ input[type="checkbox"]:focus {
 
   .salary-inline-actions .brutal-btn {
     flex: 1;
+    white-space: nowrap;
+  }
+
+  .emi-actions .brutal-btn {
+    white-space: nowrap;
+  }
+
+  .emi-progress-track {
+    max-width: 100%;
+  }
+
+  .cat-meta {
+    align-items: flex-start;
+  }
+
+  .cat-meta .money-figure {
+    white-space: nowrap;
+  }
+
+  .brutal-card .brutal-card {
+    padding: 0.8rem;
   }
 
   .emi-row-main,
