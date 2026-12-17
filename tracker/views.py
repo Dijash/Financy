@@ -333,6 +333,7 @@ def dashboard_view(request):
         'elapsed_days': elapsed_days,
         'calendar_weeks': calendar_weeks,
         'categories': Expense.Category.choices,
+        'passkeys': request.user.passkeys.all(),
         'active_emis': active_emis,
         'emi_total_commitment': emi_total_commitment,
         'emi_paid_total': emi_paid_total,

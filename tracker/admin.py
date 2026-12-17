@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import CalendarMarker, EMIPayment, EMIPlan, Expense, ExtraIncome, MonthlySalary
+from .models import CalendarMarker, EMIPayment, EMIPlan, Expense, ExtraIncome, MonthlySalary, PasskeyCredential
 
 
 @admin.register(MonthlySalary)
@@ -47,6 +47,12 @@ class ExtraIncomeAdmin(admin.ModelAdmin):
     list_filter = ('date',)
     search_fields = ('title', 'source', 'note')
     date_hierarchy = 'date'
+
+
+@admin.register(PasskeyCredential)
+class PasskeyCredentialAdmin(admin.ModelAdmin):
+    list_display = ('user', 'name', 'sign_count', 'created_at')
+    search_fields = ('user__username', 'name')
 
 
 @admin.register(CalendarMarker)

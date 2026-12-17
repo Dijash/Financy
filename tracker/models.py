@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -169,3 +170,24 @@ class ExtraIncome(models.Model):
 
     def __str__(self):
         return f'{self.title} (+{self.amount}) on {self.date}'
+
+
+class PasskeyCredential(models.Model):
+    """Stores WebAuthn / Face ID / Biometric passkey credentials for passwordless admin login."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='passkeys',
+    )
+    name = models.CharField(max_length=100, default='My Device')
+    credential_id = models.BinaryField(unique=True)
+    public_key = models.BinaryField()
+    sign_count = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.user.username} — {self.name}'

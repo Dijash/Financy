@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import views, webauthn_views
 
 urlpatterns = [
     path('', views.dashboard_view, name='dashboard'),
@@ -22,4 +22,9 @@ urlpatterns = [
     path('report/email/', views.send_email_report_view, name='send_email_report'),
     path('pocket-money/add/', views.add_pocket_money_view, name='add_pocket_money'),
     path('pocket-money/<int:pk>/delete/', views.delete_pocket_money_view, name='delete_pocket_money'),
+    path('webauthn/register/options/', webauthn_views.passkey_register_options, name='passkey_register_options'),
+    path('webauthn/register/verify/', webauthn_views.passkey_register_verify, name='passkey_register_verify'),
+    path('webauthn/passkeys/<int:pk>/delete/', webauthn_views.passkey_delete_view, name='passkey_delete'),
+    path('webauthn/login/options/', webauthn_views.passkey_login_options, name='passkey_login_options'),
+    path('webauthn/login/verify/', webauthn_views.passkey_login_verify, name='passkey_login_verify'),
 ]

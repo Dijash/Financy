@@ -723,6 +723,41 @@
     </div>
   </section>
 
+  <!-- Biometric / Face Unlock Devices -->
+  <section class="brutal-card">
+    <div class="emi-header">
+      <h2 class="bs-cal-title">FACE / BIOMETRIC LOGIN DEVICES</h2>
+      <span class="brutal-badge badge-cyan">PASSWORDLESS</span>
+    </div>
+
+    <div class="passkey-reg-form">
+      <input type="text" id="id_passkey_name" maxlength="100" placeholder="Device name (e.g. My Phone Face ID)">
+      <button type="button" id="regPasskeyBtn" class="brutal-btn btn-yellow" onclick="registerPasskey()">+ REGISTER THIS DEVICE (FACE / BIOMETRIC)</button>
+    </div>
+    <div id="passkeyRegStatus" class="biometric-status" style="display: none;"></div>
+
+    {% if passkeys %}
+      <div class="emi-list" style="margin-top: 0.75rem;">
+        {% for pk in passkeys %}
+          <div class="emi-card-box">
+            <div class="emi-row-main">
+              <div>
+                <strong>{{ pk.name }}</strong>
+                <span class="ad-date-sub">Added {{ pk.created_at|date:"M d, Y" }}</span>
+              </div>
+              <form method="post" action="{% url 'passkey_delete' pk.pk %}" style="margin: 0;">
+                {% csrf_token %}
+                <button type="submit" class="brutal-btn btn-red btn-xs">REMOVE</button>
+              </form>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">No biometric devices registered yet. Register your phone or laptop above for passwordless Face/Fingerprint login.</div>
+    {% endif %}
+  </section>
+
 </main>
 
 <!-- Mark Calendar Date Modal -->
@@ -809,5 +844,85 @@
       closeMarkerModal();
     }
   });
+
+  function b64urlToBuf(b64url) {
+    const pad = '='.repeat((4 - (b64url.length % 4)) % 4);
+    const b64 = (b64url + pad).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(b64);
+    const buf = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+    return buf.buffer;
+  }
+
+  function bufToB64url(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  async function registerPasskey() {
+    const statusEl = document.getElementById('passkeyRegStatus');
+    statusEl.style.display = 'none';
+
+    if (!window.isSecureContext || !navigator.credentials) {
+      statusEl.textContent = 'Face/Biometric registration requires HTTPS (e.g. Tailscale HTTPS) or localhost.';
+      statusEl.style.color = '#B91C1C';
+      statusEl.style.display = 'block';
+      return;
+    }
+
+    const csrfToken = document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+    const nameInput = document.getElementById('id_passkey_name');
+    const deviceName = (nameInput.value || '').trim() || 'My Device';
+    const btn = document.getElementById('regPasskeyBtn');
+    btn.disabled = true;
+
+    try {
+      const optRes = await fetch('{% url "passkey_register_options" %}', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrfToken },
+      });
+      const opts = await optRes.json();
+      if (!optRes.ok) throw new Error(opts.error || 'Could not start registration.');
+
+      opts.challenge = b64urlToBuf(opts.challenge);
+      opts.user.id = b64urlToBuf(opts.user.id);
+      if (opts.excludeCredentials) {
+        opts.excludeCredentials = opts.excludeCredentials.map((c) => ({ ...c, id: b64urlToBuf(c.id) }));
+      }
+
+      const cred = await navigator.credentials.create({ publicKey: opts });
+      const payload = {
+        name: deviceName,
+        credential: {
+          id: cred.id,
+          rawId: bufToB64url(cred.rawId),
+          type: cred.type,
+          response: {
+            attestationObject: bufToB64url(cred.response.attestationObject),
+            clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+          },
+        },
+      };
+
+      const verifyRes = await fetch('{% url "passkey_register_verify" %}', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfToken,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await verifyRes.json();
+      if (!verifyRes.ok) throw new Error(data.error || 'Registration failed.');
+      window.location.reload();
+    } catch (err) {
+      statusEl.textContent = err.message || 'Biometric registration cancelled or failed.';
+      statusEl.style.color = '#B91C1C';
+      statusEl.style.display = 'block';
+      btn.disabled = false;
+    }
+  }
 </script>
 {% endblock %}
