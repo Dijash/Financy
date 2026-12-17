@@ -34,7 +34,10 @@ DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
 
 ALLOWED_HOSTS = [
     host.strip()
-    for host in os.environ.get('ALLOWED_HOSTS', '*').split(',')
+    for host in os.environ.get(
+        'ALLOWED_HOSTS',
+        'financy.home,100.127.186.17,localhost,127.0.0.1,0.0.0.0',
+    ).split(',')
     if host.strip()
 ]
 
@@ -42,7 +45,7 @@ CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
         'CSRF_TRUSTED_ORIGINS',
-        'http://localhost:8005,http://127.0.0.1:8005',
+        'http://financy.home,https://financy.home,http://financy.home:8005,http://100.127.186.17:8005,http://localhost:8005,http://127.0.0.1:8005',
     ).split(',')
     if origin.strip()
 ]
