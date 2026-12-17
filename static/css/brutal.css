@@ -1510,16 +1510,40 @@ input[type="checkbox"]:focus {
 
 @media (max-width: 768px) {
   .brutal-navbar {
-    padding: 0.75rem 1rem;
+    padding: 0.65rem 0.85rem;
+  }
+
+  .brutal-navbar-inner {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
   }
 
   .brutal-brand {
-    font-size: 1.05rem;
-    padding: 0.25rem 0.55rem;
+    font-size: 0.95rem;
+    padding: 0.2rem 0.5rem;
+    gap: 0.4rem;
+    flex-shrink: 0;
+  }
+
+  .brand-logo-img {
+    width: 22px;
+    height: 22px;
   }
 
   .brutal-nav-actions {
-    gap: 0.5rem;
+    gap: 0.4rem;
+    flex-shrink: 0;
+  }
+
+  .brutal-nav-actions .brutal-badge {
+    font-size: 0.62rem;
+    padding: 0.15rem 0.45rem;
+    white-space: nowrap;
+  }
+
+  .brutal-nav-actions .brutal-btn {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.78rem;
   }
 
   .brutal-container {
