@@ -40,16 +40,32 @@
           {% endif %}
         </div>
 
-        <button type="submit" class="brutal-btn btn-yellow btn-full">Unlock Vault</button>
+        <div class="login-action-row">
+          <button type="submit" class="brutal-btn btn-yellow login-submit-btn">Unlock Vault</button>
+          <button
+            type="button"
+            id="faceUnlockBtn"
+            class="brutal-btn btn-green face-id-btn"
+            onclick="unlockWithFace()"
+            title="Unlock with Face ID / Biometrics"
+            aria-label="Unlock with Face ID / Biometrics"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 8V6a2 2 0 0 1 2-2h2" />
+              <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+              <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
+              <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
+              <path d="M9 9v1.5" />
+              <path d="M15 9v1.5" />
+              <path d="M12 9.5v3.5h-1" />
+              <path d="M9.5 15.5a3.5 3.5 0 0 0 5 0" />
+            </svg>
+          </button>
+        </div>
       </form>
 
-      <div class="auth-divider">OR BIOMETRIC UNLOCK</div>
-
-      <button type="button" id="faceUnlockBtn" class="brutal-btn btn-green btn-full" onclick="unlockWithFace()">
-        SCAN FACE / BIOMETRIC UNLOCK
-      </button>
-      <div id="biometricHint" class="form-hint" style="text-align: center; margin-top: 0.5rem;">
-        Uses your phone/device Face ID, Face Unlock, or Fingerprint passkey.
+      <div class="form-hint" style="text-align: center; margin-top: 0.65rem;">
+        Tap the Face ID icon beside Unlock Vault for passwordless biometric login.
       </div>
     </div>
   </section>
@@ -88,13 +104,12 @@
     errBox.style.display = 'none';
 
     if (!window.isSecureContext || !navigator.credentials) {
-      showBiometricError('Face/Biometric unlock requires HTTPS (e.g. Tailscale HTTPS) or localhost.');
+      showBiometricError('Face ID / Biometric unlock requires HTTPS (e.g. Tailscale HTTPS) or localhost.');
       return;
     }
 
     const btn = document.getElementById('faceUnlockBtn');
     btn.disabled = true;
-    btn.textContent = 'SCANNING...';
 
     try {
       const optRes = await fetch('{% url "passkey_login_options" %}', {
@@ -102,7 +117,7 @@
         headers: { 'X-CSRFToken': getCsrfToken() },
       });
       const opts = await optRes.json();
-      if (!optRes.ok) throw new Error(opts.error || 'Failed to start biometric scan.');
+      if (!optRes.ok) throw new Error(opts.error || 'Failed to start Face ID scan.');
 
       opts.challenge = b64urlToBuf(opts.challenge);
       if (opts.allowCredentials) {
@@ -134,9 +149,8 @@
       if (!verifyRes.ok) throw new Error(verifyData.error || 'Biometric verification failed.');
       window.location.href = verifyData.redirect || '/';
     } catch (err) {
-      showBiometricError(err.message || 'Biometric scan cancelled or failed.');
+      showBiometricError(err.message || 'Face ID scan cancelled or failed.');
       btn.disabled = false;
-      btn.textContent = 'SCAN FACE / BIOMETRIC UNLOCK';
     }
   }
 </script>
