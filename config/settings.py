@@ -36,7 +36,7 @@ ALLOWED_HOSTS = [
     host.strip()
     for host in os.environ.get(
         'ALLOWED_HOSTS',
-        'financy.home,100.127.186.17,100.120.219.102,localhost,127.0.0.1,0.0.0.0',
+        'shrek-1.tail9db241.ts.net,financy.home,100.127.186.17,100.120.219.102,localhost,127.0.0.1,0.0.0.0',
     ).split(',')
     if host.strip()
 ]
@@ -45,10 +45,13 @@ CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
         'CSRF_TRUSTED_ORIGINS',
-        'http://financy.home,https://financy.home,http://financy.home:8005,http://100.127.186.17:8005,http://100.120.219.102:8005,http://localhost:8005,http://127.0.0.1:8005',
+        'https://shrek-1.tail9db241.ts.net,http://financy.home,https://financy.home,http://financy.home:8005,http://100.127.186.17:8005,http://100.120.219.102:8005,http://localhost:8005,http://127.0.0.1:8005',
     ).split(',')
     if origin.strip()
 ]
+
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+USE_X_FORWARDED_HOST = True
 
 
 # Application definition

@@ -1568,9 +1568,11 @@ input[type="checkbox"]:focus {
     align-items: stretch;
   }
 
-  .salary-inline-form select[name="received_bs_day"] {
-    min-width: 0;
+  .salary-inline-form input,
+  .salary-inline-form select {
+    flex: none;
     width: 100%;
+    min-width: 0;
   }
 
   .salary-inline-actions {
