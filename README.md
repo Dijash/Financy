@@ -78,3 +78,18 @@ Because Nepali BS months vary between 29 and 32 days, schedule a daily cron job 
 ```cron
 50 23 * * * cd /path/to/Financy && docker compose exec -T financy python manage.py send_monthly_report --only-if-month-end >> /var/log/financy_report.log 2>&1
 ```
+
+## Auto-Deploy on Home Server & GitHub Actions
+
+### Option A: Automatic Pull & Rebuild on Home Server (No Open Ports Required)
+Run [deploy.sh](deploy.sh) on a cron schedule. Every 5 minutes it checks `origin/main`; if a new commit exists, it pulls the changes, rebuilds the Docker image (installing any new packages in `requirements.txt`), runs database migrations and `collectstatic`, and restarts `financy`:
+
+```cron
+*/5 * * * * /path/to/Financy/deploy.sh >> /var/log/financy_deploy.log 2>&1
+```
+
+You can also trigger a manual rebuild anytime with `./deploy.sh --force`.
+
+### Option B: GitHub Actions CI/CD (`.github/workflows/ci-cd.yml`)
+- Every push or PR to `main` automatically runs `manage.py check`, `makemigrations --check --dry-run`, `migrate`, and `collectstatic`.
+- If you expose SSH on your home server and set GitHub repository secrets (`SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`, and optional `APP_DIR`), GitHub Actions will also SSH in and run `./deploy.sh` immediately after tests pass.
